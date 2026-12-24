@@ -40,6 +40,8 @@ def load(path):
         kw = sec.get("keywords", [])
         sec["keywords_rx"] = re.compile(r"\b(" + "|".join(re.escape(k) for k in kw) + r")\b", re.I) \
             if kw else None
+        sec["ignore_rx"] = _compile(sec.get("ignore", []), f"[sections.{key}] ignore")
+        sec.setdefault("top_share", 0)
     unknown = set(sections) - set(SECTIONS)
     if unknown:
         raise ConfigError(f"unknown sections: {', '.join(sorted(unknown))}")
@@ -70,9 +72,28 @@ def load(path):
         f.setdefault("max_items", 40)
         f.setdefault("panel_only", False)
         f["exclude_rx"] = _compile(f.get("exclude", []), f"feed {f['key']} exclude")
+        f["desks"] = [_desk(d, f) for d in f.get("desks", [])]
 
     return {"site": site, "sections": sections, "pages": pages,
             "feeds": {f["key"]: f for f in feeds}}
+
+
+def _desk(d, feed):
+    """One rule for stories from a part of an outlet: see "desks" in sources.toml."""
+    where = f"feed {feed['key']} desks"
+    unknown = set(d) - {"url", "tags", "unless", "section", "add"}
+    if unknown:
+        raise ConfigError(f"{where}: unknown {', '.join(sorted(unknown))}")
+    if not d.get("url") and not d.get("tags"):
+        raise ConfigError(f"{where}: a rule needs url or tags")
+    section = d.get("section", feed["section"])
+    for sec in ([section] if section != "none" else []) + d.get("add", []):
+        if sec not in SECTIONS:
+            raise ConfigError(f"{where}: unknown section {sec}")
+    return {"url_rx": _compile([d["url"]], where)[0] if d.get("url") else None,
+            "tags": {t.lower() for t in d.get("tags", [])},
+            "unless_rx": _compile([d["unless"]], where)[0] if d.get("unless") else None,
+            "section": section, "add": d.get("add", [])}
 
 
 def _compile(patterns, where):

@@ -95,6 +95,14 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(d["sum"], "Body text.")
         self.assertEqual(d["img"], "https://example.com/a.jpg")
 
+    def test_tags_are_kept_only_for_feeds_that_sort_by_them(self):
+        rss = RSS.replace("<title>Discussed</title>", "<title>Discussed</title><category>Kernel</category>")
+        recent = time.strftime("%a, %d %b %Y %H:%M:%S +0000", time.gmtime(NOW - 3600))
+        tags = lambda key: {i["title"]: i.get("tags") for i in fetch.parse_feed(
+            CFG["feeds"][key], rss.format(recent=recent).encode(), NOW, CFG["site"])}["Discussed"]
+        self.assertEqual(tags("gol"), ["Kernel"])
+        self.assertIsNone(tags("lwn"))
+
     def test_newest_first(self):
         ts = [i["ts"] for i in self.parse()]
         self.assertEqual(ts, sorted(ts, reverse=True))
@@ -175,6 +183,74 @@ class AnalyzeTests(unittest.TestCase):
                          [["tech", "gaming"], ["tech", "linux", "gaming"], ["emerging"],
                           ["gaming", "linux"]])           # the guide is excluded
         self.assertTrue(analyze.in_page(vis[3], "linux"))
+
+    def sections(self, *items):
+        return [i["sec"] for i in analyze.visible(items, CFG)]
+
+    def test_gaming_outlets_other_desks(self):
+        pcg = "https://www.pcgamer.com/"
+        self.assertEqual(self.sections(
+            item("pcgamer", "Some Windows updates are getting to 99% and failing",
+                 url=pcg + "software/windows/a/"),
+            item("pcgamer", "Here's hoping us PC gamers benefit from cheaper phones",
+                 url=pcg + "hardware/memory/b/"),
+            item("pcgamer", "An AI-generated game was promised by the end of this year",
+                 url=pcg + "software/ai/c/"),
+            item("pcgamer", "It's a strip mall now", url=pcg + "software/platforms/d/"),
+            item("pcgamer", "An actor from a space opera has died", url=pcg + "movies-tv/e/"),
+            item("pcgamer", "The boss that broke me", url=pcg + "games/action/f/"),
+            item("pcgamer", "Gaming mouse deals 2026", url=pcg + "hardware/gaming-mice/g/"),
+            item("rps", "How graphics cards were sold for 20 years", tags=["PC", "Hardware"]),
+            item("gol", "Linux Mint 27 released", tags=["Distro News", "Misc"]),
+            item("gol", "SteamOS 3.10 Beta released", tags=["Distro News", "Steam Deck"]),
+            item("gol", "A roguelite about brewing is out now", tags=["Indie Game"]),
+            item("aftermath", "A nuanced take on parenthood", tags=["Movies"]),
+        ), [["tech"], ["tech"], ["gaming"], ["gaming"], [], ["gaming"],      # the deals page is excluded
+            ["tech"], ["linux"], ["gaming", "linux"], ["gaming", "linux"], []])
+
+    def test_games_desks_of_tech_outlets(self):
+        self.assertEqual(self.sections(
+            item("verge", "A pirate adventure worth taking", url="https://www.theverge.com/games/1/a"),
+            item("verge", "A phone worth buying", url="https://www.theverge.com/tech/2/b"),
+            item("tomshw", "PS2 emulator runs inside a console",
+                 url="https://www.tomshardware.com/video-games/c"),
+        ), [["tech", "gaming"], ["tech"], ["tech", "gaming"]])
+
+    def test_gaming_hardware_is_not_gaming(self):
+        self.assertEqual(self.sections(
+            item("tomshw", "Asus teases 5 new ROG OLED gaming monitors"),
+            item("tomshw", "A 25-inch OLED eSports gaming monitor review"),
+            item("tomshw", "This gaming PC runs Fortnite at 75 FPS"),
+            item("verge", "Cloud gaming comes to more TVs"),
+        ), [["tech"], ["tech"], ["tech", "gaming"], ["tech", "gaming"]])
+
+    def test_moved_story_returns_on_a_shared_name(self):
+        desk = "https://www.pcgamer.com/software/ai/"
+        kotor = item("pcgamer", "KOTOR Remake devs say they aren't using AI", url=desk + "k/")
+        google = item("pcgamer", "Google reverses its decision on AI", url=desk + "g/")
+        others = [item("vgc", "KOTOR publisher is open to a revival"),
+                  item("eurogamer", "Google shuts another studio"),
+                  item("techcrunch", "Google is hiring")]
+        self.assertEqual(self.sections(kotor, google, *others)[:2], [["tech", "gaming"], ["tech"]])
+        self.assertEqual(self.sections(kotor)[0], ["tech"])        # nobody else is on it
+
+    def test_one_gaming_outlet_does_not_make_a_gaming_top_story(self):
+        title = "Linux kernel 7.4 released with HDMI 2.1 for AMD"
+        corpus = self.corpus() + [item(s, title, n + 1) for n, s in enumerate(
+            ("lwn", "phoronix", "9to5linux"))] + [item("gol", title + " and gaming handhelds", 1)]
+        vis = analyze.visible(corpus, CFG)
+        groups = analyze.cluster(vis, *analyze.idf_table(vis))
+        top = lambda page: [s["sources"] for s in analyze.stories(groups, page, CFG, NOW, {}, 10)
+                            if "7.4" in s["lead"]["title"]]
+        self.assertEqual(top("linux"), [4])
+        self.assertEqual(top("gaming"), [])
+
+    def test_bad_desks_are_refused(self):
+        feed = {"key": "x", "section": "gaming"}
+        for bad in ({"section": "tech"}, {"url": "a", "section": "sport"}, {"url": "a", "add": ["none"]},
+                    {"url": "(", "section": "tech"}, {"url": "a", "uness": "b"}):
+            with self.assertRaises(config.ConfigError):
+                config._desk(bad, feed)
 
     def test_listed_by_feed_is_not_a_top_story(self):
         corpus = self.corpus() + [

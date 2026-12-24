@@ -34,8 +34,19 @@ minutes and served free from GitHub Pages.
 
 A headline from another section appears on a page when it contains one of that
 section's `keywords` in [`sources.toml`](sources.toml): a Verge story about the
-Steam Deck is listed under Tech, Linux and Gaming. GamingOnLinux and Boiling
-Steam are Gaming sources whose every headline is also listed on the Linux page.
+Steam Deck is listed under Tech, Linux and Gaming. The section's `ignore`
+patterns are skipped first, so a "gaming monitor" is hardware, not gaming.
+GamingOnLinux and Boiling Steam are Gaming sources whose every headline is also
+listed on the Linux page.
+
+Outlets that cover more than one subject have `desks`, rules that sort their
+stories by the outlet's own web section or category tags. PC Gamer's hardware
+and software stories go under Tech unless the headline is about a game, its
+film and TV stories are listed on the front page only, and stories from the
+games desks of The Verge and Tom's Hardware are listed under Gaming too.
+
+A story covered by several outlets is a Gaming top story when at least half of
+them are writing about games (`top_share`).
 
 ## Adding or removing a source
 
@@ -51,12 +62,17 @@ section = "linux"                        # linux, tech, emerging or gaming
 weight = 1.3                             # optional; the highest-weight outlet leads a grouped story
 exclude = ['^Security updates for']      # optional; headlines to skip
 also = ["gaming"]                        # optional; list every headline on these pages too
+desks = [                                # optional; rules for parts of the outlet, first match wins
+  { url = '^/reviews/', section = "tech" },
+  { tags = ["Games"], add = ["gaming"] },
+]
 ```
 
 A source listed on a page through `also` appears in that page's Latest list
 and trends. Its stories become that page's top stories only when the headline
-is about the section: the source's own section, or one of the section's
-`keywords`.
+is about the section: the source's own section, the section its desk belongs to,
+or one of the section's `keywords`. The comments in `sources.toml` describe
+every `desks` option.
 
 Push the change and the site rebuilds within a few minutes. Headlines matching
 the site-wide `exclude` patterns (coupons, deals) are never listed. The

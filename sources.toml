@@ -23,6 +23,22 @@ exclude = [
 
 # A section's keywords: a headline from any other section that contains one
 # (a whole word or phrase, any case) is listed on that section's page too.
+# "ignore" patterns are taken out of the headline before the keywords are
+# looked for. "top_share" is the fraction of a story's outlets that must be
+# writing about the section for it to be one of that page's top stories
+# (default: one outlet is enough).
+#
+# A feed's section covers everything it publishes unless it has "desks": rules
+# for parts of the outlet, tried in order, the first match deciding.
+#   url      a pattern for the path of the story's address
+#   tags     or the feed's own category names, any case
+#   unless   the rule does not apply to headlines matching this pattern
+#   section  the section these stories belong to instead of the feed's;
+#            "none" lists them on the front page only
+#   add      sections they belong to as well
+# A story moved out of its feed's section stays there as well if the headline
+# has one of that section's keywords, or a name (a game, a studio) that two of
+# the section's outlets are using and no outlet from another section is.
 
 [sections.linux]
 title = "Linux"
@@ -51,8 +67,14 @@ keywords = [
   'xbox', 'playstation', 'ps5', 'nintendo', 'switch 2', 'game pass',
   'epic games', 'gog', 'itch.io', 'roblox', 'fortnite', 'minecraft', 'twitch',
   'unreal engine', 'godot', 'game developer', 'game developers', 'game studio',
-  'game studios',
+  'game studios', 'videogame', 'videogames', 'grand theft auto', 'gta',
 ]
+# "Gaming" on a piece of hardware is a product name, not a story about games.
+ignore = [
+  '\b(e-?sports )?gaming ((oled|lcd|mini-led|wireless|mechanical) )?(pcs?|desktops?|laptops?|notebooks?|rigs?|monitors?|displays?|tvs?|mouse|mice|keyboards?|headsets?|headphones|earbuds|chairs?|desks?|routers?|cards?|gpus?|cpus?|processors?|motherboards?|ram|ssds?|combos?|lineup|brand)\b',
+  '\bpc gamers?\b',
+]
+top_share = 0.5
 
 # Sidebars, top to bottom. Panels: kernel, distros, compat (Proton and Wine
 # releases), hn, lobsters, lobsters_linux, lobsters_games, github, hf,
@@ -184,6 +206,7 @@ name = "The Verge"
 url = "https://www.theverge.com/rss/index.xml"
 home = "https://www.theverge.com/"
 section = "tech"
+desks = [{ url = '^/games/', add = ["gaming"] }]
 
 [[feed]]
 key = "techcrunch"
@@ -206,6 +229,7 @@ url = "https://www.tomshardware.com/feeds/all"
 home = "https://www.tomshardware.com/"
 section = "tech"
 weight = 0.9
+desks = [{ url = '^/video-games/', add = ["gaming"] }]
 
 [[feed]]
 key = "wired"
@@ -336,6 +360,9 @@ section = "gaming"
 also = ["linux"]     # every story is listed on the Linux page as well
 weight = 0.9
 exclude = ['\bbundle\b', '\bHumble Choice\b']
+desks = [
+  { tags = ["Distro News", "Kernel", "Drivers", "Mesa"], unless = '\b(games?|gaming|steam\w*|proton)\b', section = "linux" },
+]
 
 [[feed]]
 key = "boilingsteam"
@@ -362,6 +389,9 @@ home = "https://www.rockpapershotgun.com/"
 section = "gaming"
 weight = 1.1
 exclude = ['^The Sunday Papers$']
+desks = [
+  { tags = ["Hardware"], unless = '\b(games?|steam|handhelds?|consoles?|playdate)\b', section = "tech" },
+]
 
 [[feed]]
 key = "pcgamer"
@@ -371,7 +401,14 @@ home = "https://www.pcgamer.com/"
 section = "gaming"
 weight = 0.9
 exclude = ['^How to ', '^Can you\b.*\?$', '^Where to (find|get)\b', '\bwalkthrough\b',
-           '\bwordle\b', '\bhints? and answers?\b', '\btier list\b']
+           '\bwordle\b', '\bhints? and answers?\b', '\btier list\b',
+           '\b(controller|keyboard|mouse|headset|monitor|laptop|pc|ssd|gpu|graphics card|chair)s? deals\b']
+desks = [
+  # Steam, Epic and Roblox; the Steam Deck and its rivals.
+  { url = '^/(software/platforms|hardware/(handheld-gaming-pcs|vr-hardware))/', section = "gaming" },
+  { url = '^/(hardware|software)/', unless = '\b(games?(?![- ]chang)|mods?|modders?|steam)\b', section = "tech" },
+  { url = '^/movies-tv/', unless = '\b(video)?games?\b', section = "none" },
+]
 
 [[feed]]
 key = "eurogamer"
@@ -403,3 +440,6 @@ url = "https://aftermath.site/feed"
 home = "https://aftermath.site/"
 section = "gaming"
 weight = 0.9
+desks = [
+  { tags = ["Movies", "TV", "Television", "Anime", "Manga", "Comics", "Music"], unless = '\b(video )?games?\b', section = "none" },
+]

@@ -103,6 +103,7 @@ def parse_feed(feed, data, now, site):
     if not d.entries and d.bozo:
         raise ValueError(f"not a feed ({type(d.bozo_exception).__name__})")
     excludes = site["exclude_rx"] + feed["exclude_rx"]
+    keep_tags = any(d["tags"] for d in feed["desks"])
     items = []
     for e in d.entries:
         link = text.safe_url(e.get("link"))
@@ -129,6 +130,8 @@ def parse_feed(feed, data, now, site):
         }
         if paid:
             item["paid"] = 1
+        if keep_tags:
+            item["tags"] = [t["term"] for t in e.get("tags") or [] if t.get("term")][:20]
         # A discussion elsewhere (an aggregator's thread), not the article's own comment box.
         cmt = text.safe_url(e.get("comments"))
         if cmt and _host(cmt) != _host(item["url"]):

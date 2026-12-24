@@ -3,6 +3,7 @@
 import math
 import re
 from collections import Counter, defaultdict
+from urllib.parse import urlsplit
 
 from . import text
 
@@ -43,29 +44,88 @@ def merge(state_items, fetched, now, keep_days, feeds):
 def visible(items, cfg):
     """Items that belong in story lists, with their sections attached.
 
-    "about" is what the headline is about: its feed's section and any section
-    whose keywords it mentions. "sec" is every page that lists it: those, plus
-    any the feed is also listed under. A GamingOnLinux headline about a new
-    game is listed on the Linux page, but it is not a Linux top story.
+    "about" is what the headline is about: its feed's section, or the one its
+    desk belongs to, and any section whose keywords it mentions. "sec" is every
+    page that lists it: those, plus any the feed is also listed under. A
+    GamingOnLinux headline about a new game is listed on the Linux page, but it
+    is not a Linux top story.
+
+    A story that its desk moved out of the feed's section still belongs there
+    if it names something that section's outlets are writing about: PC Gamer's
+    AI desk on the KOTOR remake is gaming, and on ChatGPT it is not.
 
     Exclusions are applied here as well as at fetch time, so editing the
     patterns also clears out stories already in the state.
     """
     site, feeds, sections = cfg["site"], cfg["feeds"], cfg["sections"]
-    out = []
+    out, moved = [], defaultdict(list)
     for it in items:
         feed = feeds.get(it["src"])
         if not feed or feed["panel_only"]:
             continue
         if any(rx.search(it["title"]) for rx in site["exclude_rx"] + feed["exclude_rx"]):
             continue
-        about = [feed["section"]]
+        desk = _desk(it, feed)
+        home = desk["section"] if desk else feed["section"]
+        about = [] if home == "none" else [home]
+        about += [s for s in (desk["add"] if desk else []) if s not in about]
         for key, sec in sections.items():
-            if key not in about and sec["keywords_rx"] and sec["keywords_rx"].search(it["title"]):
+            if key not in about and _mentions(it["title"], sec):
                 about.append(key)
-        secs = about + [s for s in feed["also"] if s not in about]
-        out.append({**it, "sec": secs, "about": about})
+        item = {**it, "about": about}
+        out.append(item)
+        if feed["section"] not in about:
+            moved[feed["section"]].append(item)
+
+    if moved:
+        names = casing(out)
+        for key, group in moved.items():
+            known = _section_names(out, key, feeds, names)
+            for item in group:
+                if known & grams(item["title"], names).keys():
+                    item["about"].append(key)
+    for item in out:
+        item["sec"] = item["about"] + [s for s in feeds[item["src"]]["also"]
+                                       if s not in item["about"]]
     return out
+
+
+def _desk(item, feed):
+    """The first of the feed's desk rules that covers this story, if any."""
+    path = urlsplit(item["url"]).path
+    tags = {t.lower() for t in item.get("tags") or []}
+    for d in feed["desks"]:
+        if not (d["url_rx"] and d["url_rx"].search(path)) and not d["tags"] & tags:
+            continue
+        if d["unless_rx"] and d["unless_rx"].search(item["title"]):
+            continue
+        return d
+    return None
+
+
+def _mentions(title, sec):
+    if not sec["keywords_rx"]:
+        return False
+    for rx in sec["ignore_rx"]:
+        title = rx.sub(" | ", title)
+    return bool(sec["keywords_rx"].search(title))
+
+
+def _section_names(items, section, feeds, names):
+    """Names that two or more of a section's own outlets have in headlines, at
+    least one of them on a story that is plainly in the section, and that no
+    outlet from another section has used."""
+    users, inside, elsewhere = defaultdict(set), set(), set()
+    for it in items:
+        keys = grams(it["title"], names).keys()
+        if feeds[it["src"]]["section"] != section:
+            elsewhere |= keys
+            continue
+        if section in it["about"]:
+            inside |= keys
+        for k in keys:
+            users[k].add(it["src"])
+    return {k for k in inside - elsewhere if len(users[k]) >= 2}
 
 
 def in_page(item, page):
@@ -120,11 +180,17 @@ def cluster(items, idf, unknown_idf):
 
 def stories(clusters, page, cfg, now, hn_points, limit, recency=True):
     """The top stories for one page, best first. Without recency (a finished
-    day in the archive) only coverage and the outlet count."""
+    day in the archive) only coverage and the outlet count.
+
+    A section's top_share is how many of a story's outlets, as a fraction, have
+    to be writing about that section. Without it, one gaming outlet covering a
+    kernel release puts the kernel at the top of the Gaming page."""
     feeds = cfg["feeds"]
+    share = cfg["sections"][page]["top_share"] if page != "front" else 0
     out = []
     for group in clusters:
-        if not any(about_page(i, page) for i in group):
+        on_topic = {i["src"] for i in group if about_page(i, page)}
+        if not on_topic or len(on_topic) < share * len({i["src"] for i in group}):
             continue
         newest = max(i["ts"] for i in group)
         if newest < now - TOP_HOURS * HOUR:
